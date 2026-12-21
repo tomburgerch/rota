@@ -875,6 +875,16 @@ keychain_unify() {
 # whenever ~/.local/bin/claude stops being it (marker check), but ONLY when
 # the shim source parses and a real binary stays reachable. Logs on change
 # only; the persistent leave-alone states log once.
+# newest_native_version DIR: the highest X.Y.Z entry of DIR that is a runnable file
+# (symlinks followed), by version number, not mtime. Prints nothing when none.
+newest_native_version() {
+  local d="$1" v best=""
+  while IFS= read -r v; do
+    [[ -f "$d/$v" && -x "$d/$v" ]] && best="$v"
+  done < <(ls "$d" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n)
+  printf '%s' "$best"
+}
+
 shim_guard() {
   local shim_src="${CLAUDE_KEEPER_SHIM_SRC:-$ROTA_LIB/rota-shim.sh}"
   local dest="$HOME/.local/bin/claude"
@@ -888,8 +898,12 @@ shim_guard() {
   # (a) keep the stable real-binary path fresh on the native layout
   local newest=""
   if [[ -d "$versions" ]]; then
-    newest="$(ls -t "$versions" 2>/dev/null | head -1)"
-    if [[ -n "$newest" && -x "$versions/$newest" ]] \
+    # the highest X.Y.Z entry that is a runnable FILE (a symlink into bundles/ counts);
+    # never `ls -t | head -1`: since 2.1.35x the native layout also holds a `bundles/`
+    # DIRECTORY, newest by mtime and "executable", and the link then named a folder
+    # (durban 17-21 Dec: the shim found no real claude at all)
+    newest="$(newest_native_version "$versions")"
+    if [[ -n "$newest" && -f "$versions/$newest" && -x "$versions/$newest" ]] \
        && [[ "$(readlink "$libexec" 2>/dev/null || true)" != "$versions/$newest" ]]; then
       mkdir -p "$(dirname "$libexec")" 2>/dev/null || true
       ln -sf "$versions/$newest" "$libexec" \
