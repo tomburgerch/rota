@@ -906,7 +906,7 @@ shim_guard() {
     if [[ -n "$newest" && -f "$versions/$newest" && -x "$versions/$newest" ]] \
        && [[ "$(readlink "$libexec" 2>/dev/null || true)" != "$versions/$newest" ]]; then
       mkdir -p "$(dirname "$libexec")" 2>/dev/null || true
-      ln -sf "$versions/$newest" "$libexec" \
+      ln -sfn "$versions/$newest" "$libexec" \
         && log "shim-guard: refreshed $(tilde "$libexec") -> versions/$newest"
     fi
   fi
@@ -923,7 +923,7 @@ shim_guard() {
       "$versions"/*)
         # the clobbered link names the freshest real binary, park it first
         mkdir -p "$(dirname "$libexec")" 2>/dev/null || true
-        ln -sf "$tgt" "$libexec"
+        ln -sfn "$tgt" "$libexec"
         ;;
     esac
     ln -sf "$shim_src" "$dest"

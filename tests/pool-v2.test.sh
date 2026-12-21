@@ -2278,6 +2278,19 @@ run_keeper "${keeper_env[@]}"
   && ok "shim-guard → libexec/claude-real names the highest version file (2.10.0), not the newer bundles/ dir" \
   || bad "shim-guard → bundles layout (link: $(readlink "$RUN/.local/libexec/claude-real" 2>/dev/null))"
 
+# shim-guard repairs a claude-real that already points at a DIRECTORY (ln -sfn, not ln -sf, which
+# would write the new link inside that directory and leave claude-real on it: durban, 21 Dec)
+mk_pool shimdirlink
+mkdir -p "$RUN/.local/share/claude/versions/bundles" "$RUN/.local/bin" "$RUN/.local/libexec"
+printf '#!/usr/bin/env bash\necho native-2.7.0\n' > "$RUN/.local/share/claude/versions/2.7.0"; chmod +x "$RUN/.local/share/claude/versions/2.7.0"
+ln -sfn "$RUN/.local/share/claude/versions/bundles" "$RUN/.local/libexec/claude-real"
+ln -sf "$REPO_ROOT/lib/rota-shim.sh" "$RUN/.local/bin/claude"
+run_keeper "${keeper_env[@]}"
+[ "$(readlink "$RUN/.local/libexec/claude-real")" = "$RUN/.local/share/claude/versions/2.7.0" ] \
+  && [ ! -e "$RUN/.local/share/claude/versions/bundles/2.7.0" ] \
+  && ok "shim-guard → a claude-real left on a directory is re-pointed, nothing written inside the directory" \
+  || bad "shim-guard → dir link (link: $(readlink "$RUN/.local/libexec/claude-real" 2>/dev/null))"
+
 mk_pool shimbroken
 mkdir -p "$RUN/.local/share/claude/versions" "$RUN/.local/bin"
 printf '#!/usr/bin/env bash\necho native\n' > "$RUN/.local/share/claude/versions/2.5.0"
