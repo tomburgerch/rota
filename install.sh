@@ -176,7 +176,7 @@ else
     # park the real binary at the stable path BEFORE the shim takes the name;
     # after the ln -sf below the versioned target is unreachable through PATH
     mkdir -p "$LIBEXEC"
-    ln -sf "$NATIVE_REAL" "$LIBEXEC/claude-real"
+    ln -sfn "$NATIVE_REAL" "$LIBEXEC/claude-real"
     ok "native install: parked the real binary at $LIBEXEC/claude-real -> $NATIVE_REAL"
   fi
   ln -sf "$SHIM_SRC" "$SHIM_DEST"
