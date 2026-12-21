@@ -141,8 +141,12 @@ if [ -z "$NATIVE_REAL" ] && [ -x "$LIBEXEC/claude-real" ]; then
   NATIVE_REAL="$LIBEXEC/claude-real"       # parked by an earlier run or the keeper
 fi
 if [ -z "$NATIVE_REAL" ] && [ -d "$NATIVE_VERSIONS" ]; then
-  _newest="$(ls -t "$NATIVE_VERSIONS" 2>/dev/null | head -1)"
-  [ -n "$_newest" ] && [ -x "$NATIVE_VERSIONS/$_newest" ] && NATIVE_REAL="$NATIVE_VERSIONS/$_newest"
+  # highest X.Y.Z runnable file, never `ls -t | head -1` (the native layout's bundles/ dir wins that)
+  _newest=""
+  while IFS= read -r _v; do
+    [ -f "$NATIVE_VERSIONS/$_v" ] && [ -x "$NATIVE_VERSIONS/$_v" ] && _newest="$_v"
+  done < <(ls "$NATIVE_VERSIONS" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n)
+  [ -n "$_newest" ] && NATIVE_REAL="$NATIVE_VERSIONS/$_newest"
 fi
 # A claude that lives only on PATH (npm -g, nvm, a custom prefix): the shim scans
 # PATH for the real binary at launch, so it is enough to know one exists that is

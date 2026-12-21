@@ -2262,6 +2262,22 @@ run_keeper "${keeper_env[@]}"
   && ok "shim-guard → an up-to-date link is left alone, with no repeat logging" \
   || bad "shim-guard → idempotence (logs: $(grep -c 'shim-guard' "$RUN/cfg/keeper.log") vs $SG_LOGS)"
 
+# shim-guard picks the highest runnable version FILE, never the newer bundles/ directory
+mk_pool shimbundles
+mkdir -p "$RUN/.local/share/claude/versions/bundles/2.6.0@x/claude.app/Contents/MacOS" "$RUN/.local/bin"
+printf '#!/usr/bin/env bash\necho native-2.5.0\n' > "$RUN/.local/share/claude/versions/2.5.0"
+printf '#!/usr/bin/env bash\necho native-2.6.0\n' > "$RUN/.local/share/claude/versions/bundles/2.6.0@x/claude.app/Contents/MacOS/claude"
+chmod +x "$RUN/.local/share/claude/versions/2.5.0" "$RUN/.local/share/claude/versions/bundles/2.6.0@x/claude.app/Contents/MacOS/claude"
+ln -sf "bundles/2.6.0@x/claude.app/Contents/MacOS/claude" "$RUN/.local/share/claude/versions/2.6.0"
+printf '#!/usr/bin/env bash\necho native-2.10.0\n' > "$RUN/.local/share/claude/versions/2.10.0"; chmod +x "$RUN/.local/share/claude/versions/2.10.0"
+touch -t 202001010000 "$RUN/.local/share/claude/versions/2.10.0"
+touch "$RUN/.local/share/claude/versions/bundles"
+ln -sf "$REPO_ROOT/lib/rota-shim.sh" "$RUN/.local/bin/claude"
+run_keeper "${keeper_env[@]}"
+[ "$(readlink "$RUN/.local/libexec/claude-real")" = "$RUN/.local/share/claude/versions/2.10.0" ] \
+  && ok "shim-guard → libexec/claude-real names the highest version file (2.10.0), not the newer bundles/ dir" \
+  || bad "shim-guard → bundles layout (link: $(readlink "$RUN/.local/libexec/claude-real" 2>/dev/null))"
+
 mk_pool shimbroken
 mkdir -p "$RUN/.local/share/claude/versions" "$RUN/.local/bin"
 printf '#!/usr/bin/env bash\necho native\n' > "$RUN/.local/share/claude/versions/2.5.0"
