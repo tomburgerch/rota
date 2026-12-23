@@ -794,7 +794,7 @@ die() {
 }
 
 # ~/-abbreviated path, for messages a human reads
-tilde() { printf '%s' "${1/#$HOME/~}"; }
+tilde() { local t='~'; printf '%s' "${1/#$HOME/$t}"; }  # bash 5 expands a bare ~ here back to $HOME
 
 load_accounts() {
   [[ -f "$ACCOUNTS_FILE" ]] || die "no accounts file at $ACCOUNTS_FILE (run \`rota pool-init\` for instructions; config/accounts.example is the template)"
