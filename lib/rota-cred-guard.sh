@@ -92,7 +92,7 @@ failover_leaf() {
 }
 
 # ~/-abbreviated path, for messages a human reads (same helper as the engine).
-tilde() { printf '%s' "${1/#$HOME/~}"; }
+tilde() { local t='~'; printf '%s' "${1/#$HOME/$t}"; }  # bash 5 expands a bare ~ here back to $HOME
 
 die() { printf '%s: %s\n' "$SELF_NAME" "$*" >&2; exit 1; }
 

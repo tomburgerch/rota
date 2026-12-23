@@ -223,7 +223,7 @@ fi
 # keeper switches on, so the two can never disagree about "limited".
 export AUTO_SWITCH_PCT
 
-tilde() { printf '%s' "${1/#$HOME/~}"; }
+tilde() { local t='~'; printf '%s' "${1/#$HOME/$t}"; }  # bash 5 expands a bare ~ here back to $HOME
 
 # Human-facing timestamps are LOCAL machine time with the UTC offset (the
 # operator reads local time, 2026-08-12). Machine-parsed fields (usage-cache.json's
