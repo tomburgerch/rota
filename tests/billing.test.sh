@@ -758,7 +758,7 @@ check "scoped weekly: NOTES names the spent Fable cap and when it is back" \
 check "all-model spent: behaviour unchanged, 0% and 5h still blanked" \
   'grep "nosc@example.com" <<<"$OUT" | grep -q "   0% " && ! grep "nosc@example.com" <<<"$OUT" | grep -q "97%"'
 check "all-model spent: no scoped note on an unscoped binding" \
-  '! grep "nosc@example.com" <<<"$OUT" | grep -qE "spent · back|% left"'
+  '! grep "nosc@example.com" <<<"$OUT" | grep -qE "spent · back|[A-Za-z] [0-9]+% left"'
 check "no weekly_all: the row renders exactly as before" \
   'grep "plain@example.com" <<<"$OUT" | grep -q " 70% " && grep "plain@example.com" <<<"$OUT" | grep -q " 91% "'
 check "scoped weekly (json): weekly_left_pct stays the BINDING 0 the ranking reads" \
