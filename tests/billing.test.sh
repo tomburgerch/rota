@@ -58,7 +58,7 @@ OUT="$("$LIB/rota-billing.sh" 2>"$TMP/err")"; RC=$?
 check "table: exit 0"                         '[ "$RC" -eq 0 ]'
 check "table: header row present"             'grep -q "SEAT .*WEEKLY LEFT .*GONE IN .*NEXT CHARGE .*NOTES" <<<"$OUT"'
 check "table: active seat marked with <"      'grep -q "work@example.com <" <<<"$OUT"'
-check "table: personal row shows 90%"         'grep -E "personal@example.com.* 90%" <<<"$OUT" >/dev/null'
+check "table: personal row shows 90% left, the word in the cell" 'grep -E "personal@example.com.* 90% left" <<<"$OUT" >/dev/null'
 check "table: cancelled seat labelled"        'grep -q "CANCELLED, ends 1 Sep" <<<"$OUT"'
 check "table: dup row skipped"                '! grep -q "work2" <<<"$OUT"'
 check "table: USE NEXT picks soonest reset (personal)" 'grep -A1 "USE NEXT" <<<"$OUT" | grep -q "rota switch personal"'
@@ -82,7 +82,9 @@ check "json: plan carried from billing.json"  'grep -q "\"plan\": \"Max 5x\"" <<
 
 # --- missing billing.json ------------------------------------------------------
 ERR="$(CLAUDE_FAILOVER_HOME="$TMP/empty" "$LIB/rota-billing.sh" 2>&1 >/dev/null)"; RC=$?
-check "missing billing.json: exit 2"          '[ "$RC" -eq 2 ]'
+NOBILL="$(CLAUDE_FAILOVER_HOME="$TMP/empty" "$LIB/rota-billing.sh" 2>/dev/null)"
+check "missing billing.json: the quota table still prints (helsinki, 2026-12-23)" \
+  '[ "$RC" -eq 0 ] && grep -E "personal@example.com.* 90% left" <<<"$NOBILL" >/dev/null'
 check "missing billing.json: tells how to create it from the example" 'grep -q "billing.example.json" <<<"$ERR"'
 
 # --- the pool host can live in a FILE, not only the environment ---------------
@@ -379,7 +381,7 @@ JOUT="$("$LIB/rota-billing.sh" --json 2>/dev/null)"
 check "unmeasured: the weekly cell IS the marker, whole and nothing else" \
   '[ "$(weekly_cell "$OUT" team@example.com)" = "????????? UNMEASURED" ]'
 check "unmeasured: a genuinely SPENT seat fills the same cell with a bar and 0%" \
-  '[ "$(weekly_cell "$OUT" spent@example.com)" = "░░░░░░░░░   0%" ]'
+  '[ "$(weekly_cell "$OUT" spent@example.com)" = "░░░░░░░░░   0% left" ]'
 check "unmeasured: NO percentage is invented for the unmeasured seat" \
   '! grep -qE "[0-9]" <<<"$(weekly_cell "$OUT" team@example.com)"'
 check "unmeasured: GONE IN is no longer 'due' (the reset it named has already happened)" \
@@ -756,7 +758,7 @@ check "scoped weekly: NOTES names the spent Fable cap and when it is back" \
 check "all-model spent: behaviour unchanged, 0% and 5h still blanked" \
   'grep "nosc@example.com" <<<"$OUT" | grep -q "   0% " && ! grep "nosc@example.com" <<<"$OUT" | grep -q "97%"'
 check "all-model spent: no scoped note on an unscoped binding" \
-  '! grep "nosc@example.com" <<<"$OUT" | grep -qE "spent · back|% left"'
+  '! grep "nosc@example.com" <<<"$OUT" | grep -qE "spent · back|[A-Za-z] [0-9]+% left"'
 check "no weekly_all: the row renders exactly as before" \
   'grep "plain@example.com" <<<"$OUT" | grep -q " 70% " && grep "plain@example.com" <<<"$OUT" | grep -q " 91% "'
 check "scoped weekly (json): weekly_left_pct stays the BINDING 0 the ranking reads" \
