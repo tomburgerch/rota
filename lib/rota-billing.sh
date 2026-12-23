@@ -92,16 +92,11 @@ if [ "$FORCE_LOCAL" -eq 0 ] && [ -n "$POOL_HOST" ] && [ "$THIS_HOST" != "$POOL_H
     "$POOL_HOST" "$THIS_HOST" >&2
 fi
 
+# No billing file is no reason to hide the QUOTA: until 2026-12-23 this exited 2, so on helsinki (no file, most of
+# the sessions) nobody could run the table they are told to paste, and they typed the numbers by hand, as "used".
 if [ ! -f "$BILLING_JSON" ]; then
-  cat >&2 <<MSG
-rota billing: no billing file at $BILLING_JSON
-
-  Create it from the example and fill in your own seats:
-    mkdir -p "$(dirname "$BILLING_JSON")"
-    cp "$(cd "$ROTA_LIB/.." && pwd)/config/billing.example.json" "$BILLING_JSON"
-    \$EDITOR "$BILLING_JSON"
-MSG
-  exit 2
+  printf 'rota billing: no billing file at %s: quota is shown, renewal dates and amounts are unknown (example: %s)\n' \
+    "$BILLING_JSON" "$(cd "$ROTA_LIB/.." && pwd)/config/billing.example.json" >&2
 fi
 
 # rota-engine.sh is the one thing that measures quota. Never re-implement it.
@@ -115,7 +110,7 @@ from datetime import datetime, date, timedelta, timezone
 
 raw = sys.argv[1]
 usage = json.loads(raw[raw.index('{'):])
-billing = json.load(open(os.environ['BILLING_JSON']))
+billing = json.load(open(os.environ['BILLING_JSON'])) if os.path.isfile(os.environ['BILLING_JSON']) else {}
 bill = billing.get('accounts', {})
 
 # ── WHOSE SEAT IS IT ────────────────────────────────────────────────────────
@@ -571,7 +566,7 @@ for r in rows:
     elif wk is None:
         wk_plain, wk_code = f"{bar(None)}    -", '90'
     else:
-        wk_plain = f"{bar(wk)} {wk:>3}%"
+        wk_plain = f"{bar(wk)} {wk:>3}% left"  # the word travels with a pasted cell
         if   wk == 0:  wk_code = '31'  # spent
         elif wk < 20:  wk_code = '33'  # under the >=20%-left health floor
         else:          wk_code = '32'
