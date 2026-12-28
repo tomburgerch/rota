@@ -67,6 +67,8 @@ Everything else (`reconcile`, `normalize`, `cred-guard`, `cred-restore`, `adopt-
 
 ## Which sessions move
 
+A reserved seat is never renewed from here, because its owner's machine holds the same sign-in. One you reserved for yourself (`rota reserve tommy cedric "not before cs is used up"`) has no other owner, so `rota usage` keeps measuring it, with at most one renewal every 6 hours; it stays out of every pick. "Yourself" is an owner whose first word starts this box's user name; `ROTA_SELF`, or the first line of `~/.config/claude-failover/self`, names somebody else.
+
 The active seat is where *new* sessions go, not where every session must live. `rota switch`, the keeper's auto-switch and `rota pane-converge` restart a tmux pane only when the seat it is on cannot serve it: the seat is limited (weekly, or 5h on plans that have a 5h window, at or above `AUTO_SWITCH_PCT`, read from the usage cache, never the network), the seat has ended, or its credential is dead or a husk. A pane on a healthy seat that is just not the active one is left alone and reported as `left on <seat> (healthy, not the active seat)`. A pane whose claude carries `CLAUDE_SEAT_OVERRIDE=1` (an explicit pick of a reserved seat, set by Dazzle and by `cl`) moves only if its seat ended. A seat with no measurement counts as healthy: a wrong stay costs nothing, a wrong move drops a session onto a worse seat. Before this rule (2026-10-12) converge moved a session its owner had just started on a 100%-left seat onto the active seat that had 16% left. The mid-work skip, resume by session id, the empty-title skip and never restarting the pane that runs the command all still apply. `pane-converge --dry-run` lists exactly the panes a real run restarts.
 
 ## Exit questions on restart

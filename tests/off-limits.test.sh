@@ -43,6 +43,25 @@ check "seat_is_reserved: cfg-line source (alias)"  'sir tommy@example.com "$POOL
 check "seat_is_reserved: cfg-line source (label)"  '( printf "tommy@example.com Joe\n" > "$CFG/reserved"; sir tommy@example.com "$TMP/elsewhere" )'
 rm -f "$CFG/reserved"
 
+# --- seat_reserved_for_self: a seat the operator parked for themselves (t_tecnc9) ---
+own() { ( CFG_DIR="$CFG"; ROTA_SELF="${SELF-}"; id() { echo cedricwaldburger; }; . "$LIBSRC" >/dev/null 2>&1; seat_reserved_for_self "$1" "$2" ); }
+mkdir -p "$POOL/mine"
+mark() { printf 'owner=%s\nwhy=x\n' "$1" > "$POOL/mine/RESERVED"; }
+check "own: a colleague's seat is not own"         '! own akos@example.com "$POOL/akos"'
+check "own: an unreserved seat is not own"         '! own tommy@example.com "$POOL/tommy"'
+for o in cedric Cédric "Cédric Waldburger" CEDRIC; do mark "$o"; check "own: owner '$o' is this user" 'own mine@example.com "$POOL/mine"'; done
+for o in Ákos Joe ce always-on-runner ""; do mark "$o"; check "own: owner '$o' is not this user" '! own mine@example.com "$POOL/mine"'; done
+: > "$POOL/mine/RESERVED"
+check "own: a marker that names nobody is not own" '! own mine@example.com "$POOL/mine"'
+mark cedric
+check "own: ROTA_SELF names somebody else"         '! SELF=Joe own mine@example.com "$POOL/mine"'
+printf 'mine Joe pushed to the runner\n' > "$CFG/reserved"
+check "own: a second reservation by another wins"  '! own mine@example.com "$POOL/mine"'
+rm -f "$POOL/mine/RESERVED"
+printf 'mine cedric later\n' > "$CFG/reserved"
+check "own: the config line counts too"            'own mine@example.com "$POOL/mine"'
+rm -rf "$CFG/reserved" "$POOL/mine"
+
 # --- billing: ranking, USE NEXT, json fields ----------------------------------
 cp "$ROOT/lib/rota-billing.sh" "$LIB/rota-billing.sh"
 cat > "$LIB/rota-engine.sh" <<STUB

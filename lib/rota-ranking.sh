@@ -224,6 +224,55 @@ seat_is_reserved() {  # seat_is_reserved <label> <dir>
   return 1
 }
 
+# Is this reservation the OPERATOR'S OWN? A seat a person parks for themselves
+# ("not before cs is used up", tommy, 2026-12-26) has no other owner whose copy
+# of the chain a renewal could break, and nobody else who would answer for its
+# number: with no session on it the access token ended within hours and the row
+# read "2 days old" for good (latch t_tecnc9). So `rota usage` measures it, at
+# most one renewal per WAKE_STAMP_TTL. It stays off-limits to every picker.
+#
+# Own = the owner's first word is how this box's user name begins (owner "cedric"
+# or "Cédric W" on the user cedricwaldburger). ROTA_SELF, or the first line of
+# $CFG_DIR/self, names somebody else. EVERY reservation of the seat must be own,
+# and one that names no owner is not: when in doubt the seat is left alone.
+rota_name_fold() {  # first word, lower case, common accents dropped, letters and digits only
+  printf '%s' "${1:-}" | sed -E \
+    -e 's/^[[:space:]]+//; s/[[:space:]].*$//' \
+    -e 's/(á|à|â|ä|ã|å|Á|À|Â|Ä|Ã|Å)/a/g; s/(é|è|ê|ë|É|È|Ê|Ë)/e/g; s/(í|ì|î|ï|Í|Ì|Î|Ï)/i/g' \
+    -e 's/(ó|ò|ô|ö|õ|ø|Ó|Ò|Ô|Ö|Õ|Ø)/o/g; s/(ú|ù|û|ü|Ú|Ù|Û|Ü)/u/g; s/(ç|Ç)/c/g; s/(ñ|Ñ)/n/g' \
+    | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C tr -cd 'a-z0-9'
+}
+seat_owner_is_self() {  # seat_owner_is_self <owner>
+  local cfg="${CFG_DIR:-$HOME/.config/claude-failover}" owner self
+  # a name with a letter the fold does not know loses it, so it can only match less
+  owner="$(rota_name_fold "${1:-}")"
+  (( ${#owner} >= 3 )) || return 1
+  self="${ROTA_SELF:-}"
+  [[ -n "$self" || ! -f "$cfg/self" ]] || self="$(head -1 "$cfg/self")"
+  if [[ -n "$self" ]]; then [[ "$owner" == "$(rota_name_fold "$self")" ]]; return; fi
+  self="$(rota_name_fold "$(id -un 2>/dev/null)")"
+  [[ -n "$self" && "$self" == "$owner"* ]]
+}
+seat_reserved_for_self() {  # seat_reserved_for_self <label> <dir>
+  local label="${1:-}" dir="${2:-}" alias line first rest own=1
+  local f="${CFG_DIR:-$HOME/.config/claude-failover}/reserved"
+  if [[ -n "$dir" && -f "$dir/RESERVED" ]]; then
+    seat_owner_is_self "$(sed -n 's/^owner=//p' "$dir/RESERVED" | head -1)" || return 1
+    own=0
+  fi
+  [[ -f "$f" ]] || return "$own"
+  alias="$(basename "$dir")"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%#*}"
+    read -r first rest <<<"$line" || true
+    [[ -n "$first" ]] || continue
+    [[ "$first" == "$alias" || "$first" == "$label" ]] || continue
+    seat_owner_is_self "$rest" || return 1
+    own=0
+  done < "$f"
+  return "$own"
+}
+
 # ── THE WEEKLY CADENCE, ROLLED FORWARD ───────────────────────────────────────
 #
 # The usage API answers `resets_at: null` for any window whose utilization is
