@@ -5558,6 +5558,44 @@ grep -q '^marked$' "$RUN/state/nudges" 2>/dev/null && grep -q '^listed$' "$RUN/s
   && ok "reserved seat → ROTA_NUDGE_RESERVED=1 overrides and both are nudged like any expired seat" \
   || bad "reserved seat → override must nudge (nudges: $(cat "$RUN/state/nudges" 2>/dev/null || echo none))"
 
+# --- 58b. a seat the operator parked for THEMSELVES is measured, once per TTL ---
+# tommy, 2026-12-26 to 28: reserved by Cédric for Cédric, no session on it, token
+# ended after hours, and scenario 58's rule left its number two days old
+# (t_tecnc9). A colleague's seat beside it stays untouched.
+new_run ownparked
+mkdir -p "$RUN/.claude-pool/live"
+cred_json TOK-O-LIVE > "$RUN/.claude/.credentials.json"
+cp "$RUN/.claude/.credentials.json" "$RUN/.claude-pool/live/.credentials.json"
+printf '{"oauthAccount":{"emailAddress":"live@example.com"}}' > "$RUN/.claude-pool/live/.claude.json"
+printf '{"oauthAccount":{"emailAddress":"live@example.com"}}' > "$RUN/.claude.json"
+printf 'live@example.com|%s\n' "$RUN/.claude-pool/live" > "$RUN/cfg/accounts"
+for seat in mine theirs hopeless; do
+  mkdir -p "$RUN/.claude-pool/$seat"
+  printf '{"claudeAiOauth":{"accessToken":"TOK-O-%s","refreshToken":"RT-TOK-O-%s","expiresAt":%s000,"refreshTokenExpiresAt":%s000,"scopes":["user:inference"],"subscriptionType":"max"}}' \
+    "$seat" "$seat" "$(date -u -v-2d +%s)" "$RT_FUTURE" > "$RUN/.claude-pool/$seat/.credentials.json"
+  printf '{"oauthAccount":{"emailAddress":"%s@example.com"}}' "$seat" > "$RUN/.claude-pool/$seat/.claude.json"
+  printf '429' > "$RUN/state/usage-TOK-O-$seat.code"
+  printf '%s@example.com|%s\n' "$seat" "$RUN/.claude-pool/$seat" >> "$RUN/cfg/accounts"
+done
+printf 'owner=Cédric\nwhy=not before cs is used up\n' | tee "$RUN/.claude-pool/mine/RESERVED" > "$RUN/.claude-pool/hopeless/RESERVED"
+printf 'owner=Ákos\nwhy=off-limits (set in Dazzle)\n' > "$RUN/.claude-pool/theirs/RESERVED"
+printf 'cedric\n' > "$RUN/cfg/self"
+cred_json TOK-O-RENEWED > "$RUN/state/rotate-mine"
+printf '{"seven_day":{"utilization":0,"resets_at":"%s"},"five_hour":{"utilization":0,"resets_at":"%s"}}' \
+  "$(iso_in +4d)" "$(iso_in +5H)" | tee "$RUN/state/usage-TOK-O-RENEWED.json" > "$RUN/state/usage-TOK-O-LIVE.json"
+run_usage
+O_JSON="$(FAKE_NEW_EMAIL=live@example.com "$SCRIPT" usage --json 2>>"$ERRLOG")"
+[ "$(jq -r '.quota_data' <<<"$(prow mine@example.com "$O_JSON")")" = live ] \
+  && ok "own parked seat → renewed and measured live, though reserved" \
+  || bad "own parked seat → must be live (got: $(prow mine@example.com "$O_JSON"))"
+! grep -q '^theirs$' "$RUN/state/nudges" 2>/dev/null \
+  && ok "own parked seat → the colleague's reserved seat beside it is not touched" \
+  || bad "own parked seat → colleague's seat was nudged"
+[ "$(grep -c '^hopeless$' "$RUN/state/nudges" 2>/dev/null)" -eq 1 ] \
+  && grep -q 'renewal was already spent' <<<"$(jq -r '.stale_reason' <<<"$(prow hopeless@example.com "$O_JSON")")" \
+  && ok "own parked seat → one a renewal does not cure is asked once per TTL, and says so" \
+  || bad "own parked seat → once per TTL (nudges: $(cat "$RUN/state/nudges" 2>/dev/null))"
+
 # --- 59. THE UNTOUCHED WEEKLY WINDOW STILL HAS A RESET, AND THIS BOX KNOWS IT ---
 # Measured 2026-09-04: the usage API answers `resets_at: null` for every window
 # whose utilization is exactly 0.0, i.e. for the seat with a whole untouched week

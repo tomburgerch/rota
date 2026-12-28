@@ -4467,7 +4467,13 @@ collect_usage() {
         local pre_complete=0 pre_fp=""
         cred_is_complete "$credfile" && pre_complete=1
         pre_fp="$(cred_fingerprint "$credfile" 2>/dev/null || true)"
-        if seat_is_reserved "$alabel" "$adir" && [[ "${ROTA_NUDGE_RESERVED:-0}" != "1" ]]; then
+        # reserved for the operator: measured like any other seat, but one renewal per
+        # WAKE_STAMP_TTL whatever the reason, because nobody is waiting for the number
+        local own_parked=0
+        [[ "${ROTA_NUDGE_RESERVED:-0}" != "1" ]] && seat_reserved_for_self "$alabel" "$adir" && own_parked=1
+        if (( own_parked )) && wake_stamp_fresh "$alabel"; then
+          U_WHY[i]="reserved seat of your own, a renewal was already spent on it within the last $((WAKE_STAMP_TTL / 3600))h${tok_expired_ago:+; stored access token expired $tok_expired_ago ago}; rota usage --record $(basename "$adir") <weekly-used-%> answers it"
+        elif (( ! own_parked )) && seat_is_reserved "$alabel" "$adir" && [[ "${ROTA_NUDGE_RESERVED:-0}" != "1" ]]; then
           # somebody else's seat: its refresh chain is also held on the owner's box
           # (the Airmond runner, Joe's laptop), and a nudge from here rotates the
           # chain out from under that copy. Say why it is unmeasured and who answers.
@@ -4481,7 +4487,7 @@ collect_usage() {
           # not be re-woken by every run for WAKE_STAMP_TTL, while the
           # expired-token nudge keeps its own guards (dead-refresh marker)
           # and its existing cadence unchanged.
-          (( wake_dormant )) && wake_stamp_put "$alabel"
+          (( wake_dormant || own_parked )) && wake_stamp_put "$alabel"
           (cd / && CLAUDE_CONFIG_DIR="$adir" claude -p "Reply with exactly the word: ok" --model claude-haiku-4-5-20251001 >/dev/null 2>&1) || true
           if (( pre_complete )) && ! cred_is_complete "$credfile"; then
             # complete going in, gutted coming out: the refresh was rejected and the
