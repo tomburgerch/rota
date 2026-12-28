@@ -424,12 +424,29 @@ rota_seat_refused_at() {  # rota_seat_refused_at <usage-cache-file> <email>
 # Prints the merged object on stdout. Prints NOTHING and returns non-zero when
 # jq refuses: a caller that quietly kept its input on failure would freeze every
 # field in the cache with nothing in the logs, so both callers say so out loud.
-rota_cache_merge_row() {  # rota_cache_merge_row <cache-json> <email> <wk_u> <wk_r> <se_u> <se_r> <ts> <ts-epoch> <fetched-at>
+#
+# wk_x (t_y7n192) says WHICH weekly limit wk_u is, when a model's own cap binds:
+# {k,s,au,ar} = its kind and name, and the all-model week's used % and reset.
+# Without it a row read back from the cache called tommy "0% left" (Fable's cap)
+# while its live twin said 48%. Rebuilt with every reading, never carried over.
+rota_weekly_extra() {  # rota_weekly_extra <usage-api-json> -> compact JSON, or nothing when no scoped cap binds
+  jq -c '
+    [ (.limits // []) | (if type=="array" then .[] else empty end)
+      | select(type=="object" and .group=="weekly" and (.percent|type)=="number") ] as $w
+    | ($w | map(select(.kind=="weekly_all")) | .[0]) as $all
+    | ($w | sort_by(.percent, (if .kind=="weekly_all" then 1 else 0 end)) | last) as $b
+    | (((try $b.scope.model.display_name catch null) // (try $b.scope.name catch null)) // "") as $s
+    | if $all != null and $b.kind == "weekly_scoped" and $s != ""
+      then {k:$b.kind, s:$s, au:($all.percent|tostring), ar:($all.resets_at // "")} else empty end' \
+    <<<"${1:-}" 2>/dev/null || true
+}
+rota_cache_merge_row() {  # rota_cache_merge_row <cache-json> <email> <wk_u> <wk_r> <se_u> <se_r> <ts> <ts-epoch> <fetched-at> [<wk_x>]
   local out
   out="$(jq --arg e "${2:-}" --arg wu "${3:-}" --arg wr "${4:-}" --arg su "${5:-}" \
-            --arg sr "${6:-}" --arg ts "${7:-}" --arg te "${8:-}" --arg fa "${9:-}" \
+            --arg sr "${6:-}" --arg ts "${7:-}" --arg te "${8:-}" --arg fa "${9:-}" --arg wx "${10:-}" \
             '.[$e] = ((.[$e] // {}) as $prev
               | {wk_u:$wu,wk_r:$wr,se_u:$su,se_r:$sr,ts:$ts,ts_epoch:$te,fetched_at:$fa}
+              + (if $wx != "" then {wk_x:($wx|fromjson)} else {} end)
               + (if   $wr != ""                       then {wk_r_seen:$wr}
                  elif (($prev.wk_r_seen // "") != "") then {wk_r_seen:$prev.wk_r_seen}
                  elif (($prev.wk_r // "") != "")      then {wk_r_seen:$prev.wk_r}
