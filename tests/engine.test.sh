@@ -1804,7 +1804,7 @@ bind_row="$(jq -c '.accounts[] | select(.email=="solo@example.com")' <<<"$JSON_O
   && ok "weekly_scoped (json) → the binding scoped entry is listed with used/left/reset" \
   || bad "weekly_scoped (json) → one Opus entry, 47 used / 53 left (got: $(jq -c '.weekly_scoped' <<<"$bind_row" 2>/dev/null))"
 # the cache stores the binding NUMBER but not which limit produced it, so a --no-refresh
-# row must keep the 47 and drop the annotation rather than invent or stale one
+# row keeps the 47 AND says which limit it is, from the same reading (wk_x, t_y7n192)
 set +e
 CACHED_OUT="$("$SCRIPT" usage --no-refresh 2>>"$ERRLOG")"
 CACHED_JSON="$("$SCRIPT" usage --no-refresh --json 2>>"$ERRLOG")"
@@ -1812,12 +1812,12 @@ set -e
 grep -qE '^    weekly  [█░]{15} +53% left · 47% used' <<<"$CACHED_OUT" \
   && ok "binding scoped → the cached row keeps the binding NUMBER" \
   || bad "binding scoped → cached row keeps the binding number (got: $CACHED_OUT)"
-! grep -q "(binding:" <<<"$CACHED_OUT" \
-  && ok "binding scoped → the cached row drops the annotation instead of inventing one" \
-  || bad "binding scoped → cached row drops the annotation (got: $CACHED_OUT)"
-[ "$(jq -r '.accounts[0].weekly | [.kind,.scope] | @csv' <<<"$CACHED_JSON" 2>/dev/null)" = ',' ] \
-  && ok "binding scoped (json) → a cached row reports kind/scope null, never a stale pair" \
-  || bad "binding scoped (json) → cached kind/scope are null (got: $(jq -c '.accounts[0].weekly' <<<"$CACHED_JSON" 2>/dev/null))"
+grep -q "(binding: Opus)" <<<"$CACHED_OUT" \
+  && ok "binding scoped → the cached row keeps the annotation of its own reading" \
+  || bad "binding scoped → cached row keeps the annotation (got: $CACHED_OUT)"
+[ "$(jq -r '.accounts[0].weekly | [.kind,.scope] | @csv' <<<"$CACHED_JSON" 2>/dev/null)" = '"weekly_scoped","Opus"' ] \
+  && ok "binding scoped (json) → a cached row reports the kind/scope it was measured with" \
+  || bad "binding scoped (json) → cached kind/scope (got: $(jq -c '.accounts[0].weekly' <<<"$CACHED_JSON" 2>/dev/null))"
 [ "$(jq -c '.accounts[0].weekly_scoped' <<<"$CACHED_JSON" 2>/dev/null)" = "null" ] \
   && ok "weekly_scoped (json) → a cached row has NO live data, so null, never a stale list" \
   || bad "weekly_scoped (json) → cached row is null (got: $(jq -c '.accounts[0].weekly_scoped' <<<"$CACHED_JSON" 2>/dev/null))"
@@ -2113,9 +2113,9 @@ grep -qE 'resets  weekly .* · all models .* · 5h ' <<<"$VOUT" \
 set +e
 SS_CACHED_JSON="$("$SCRIPT" usage --no-refresh --json 2>>"$ERRLOG")"
 set -e
-[ "$(jq -r '.accounts[] | select(.email=="fable@example.com") | .weekly_all' <<<"$SS_CACHED_JSON" 2>/dev/null)" = "null" ] \
-  && ok "scoped spent (json) → a cached row leaves weekly_all null, never invented" \
-  || bad "scoped spent (json) → cached weekly_all null (got: $(jq -c '.accounts[] | select(.email=="fable@example.com")' <<<"$SS_CACHED_JSON" 2>/dev/null))"
+[ "$(jq -r '.accounts[] | select(.email=="fable@example.com") | .weekly_all.remaining_pct' <<<"$SS_CACHED_JSON" 2>/dev/null)" = "40" ] \
+  && ok "scoped spent (json) → a cached row keeps the all-model week it was measured with" \
+  || bad "scoped spent (json) → cached weekly_all (got: $(jq -c '.accounts[] | select(.email=="fable@example.com")' <<<"$SS_CACHED_JSON" 2>/dev/null))"
 
 # --- 25. switch-auto must never dead-end merely because the data was old -------
 # The 2026-08-05 defect. `rota switch` with no argument exists so the operator never has to
@@ -5595,6 +5595,30 @@ O_JSON="$(FAKE_NEW_EMAIL=live@example.com "$SCRIPT" usage --json 2>>"$ERRLOG")"
   && grep -q 'renewal was already spent' <<<"$(jq -r '.stale_reason' <<<"$(prow hopeless@example.com "$O_JSON")")" \
   && ok "own parked seat → one a renewal does not cure is asked once per TTL, and says so" \
   || bad "own parked seat → once per TTL (nudges: $(cat "$RUN/state/nudges" 2>/dev/null))"
+
+# --- 58c. a row read back from the cache still knows WHICH limit it is ---------
+# 2026-12-28, tommy: Fable's cap spent, 48% of the week left. The live row said
+# both, the same reading from the cache said "0% left" and nothing more (t_y7n192).
+new_run whichlimit
+mkdir -p "$RUN/.claude-pool/capped"
+cred_json TOK-W > "$RUN/.claude/.credentials.json"
+cp "$RUN/.claude/.credentials.json" "$RUN/.claude-pool/capped/.credentials.json"
+printf '{"oauthAccount":{"emailAddress":"capped@example.com"}}' | tee "$RUN/.claude.json" > "$RUN/.claude-pool/capped/.claude.json"
+printf 'capped@example.com|%s\n' "$RUN/.claude-pool/capped" > "$RUN/cfg/accounts"
+W_R="$(iso_in +4d)"
+printf '{"seven_day":{"utilization":52,"resets_at":"%s"},"limits":[{"group":"weekly","kind":"weekly_all","percent":52,"resets_at":"%s"},{"group":"weekly","kind":"weekly_scoped","percent":100,"resets_at":"%s","scope":{"model":{"display_name":"Fable"}}}]}' \
+  "$W_R" "$W_R" "$W_R" > "$RUN/state/usage-TOK-W.json"
+which_limit() { jq -r '[.quota_data,.weekly.remaining_pct,.weekly.kind,.weekly.scope,.weekly_all.remaining_pct]|join(" ")' <<<"$(prow capped@example.com "$1")"; }
+W_LIVE="$(FAKE_NEW_EMAIL=capped@example.com "$SCRIPT" usage --json 2>>"$ERRLOG")"
+W_CACHED="$(FAKE_NEW_EMAIL=capped@example.com "$SCRIPT" usage --json --no-refresh 2>>"$ERRLOG")"
+[ "$(which_limit "$W_LIVE")" = "live 0 weekly_scoped Fable 48" ] && [ "$(which_limit "$W_CACHED")" = "cached 0 weekly_scoped Fable 48" ] \
+  && ok "which limit → live and cached rows both say Fable 0%, all models 48%" \
+  || bad "which limit → live '$(which_limit "$W_LIVE")', cached '$(which_limit "$W_CACHED")'"
+printf '{"seven_day":{"utilization":60,"resets_at":"%s"},"limits":[{"group":"weekly","kind":"weekly_all","percent":60,"resets_at":"%s"}]}' "$W_R" "$W_R" > "$RUN/state/usage-TOK-W.json"
+FAKE_NEW_EMAIL=capped@example.com "$SCRIPT" usage --json >/dev/null 2>>"$ERRLOG"
+[ "$(jq -r '."capped@example.com" | [.wk_u, has("wk_x")] | join(" ")' "$RUN/cfg/usage-cache.json")" = "60 false" ] \
+  && ok "which limit → once no model cap binds, the cache row drops the old one" \
+  || bad "which limit → stale wk_x (got: $(cat "$RUN/cfg/usage-cache.json"))"
 
 # --- 59. THE UNTOUCHED WEEKLY WINDOW STILL HAS A RESET, AND THIS BOX KNOWS IT ---
 # Measured 2026-09-04: the usage API answers `resets_at: null` for every window

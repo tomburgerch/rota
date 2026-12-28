@@ -1095,7 +1095,7 @@ fetch_usage() {  # fetch_usage <label> <dir>
   # a copy is how the two writers come to disagree about a field - which matters
   # more for this writer than any other, because it runs every minute on the pool
   # host and would win every race. See there for what wk_r_seen is.
-  if merged="$(rota_cache_merge_row "$data" "$label" "$wk" "$wk_r" "$se" "$se_r" "$ts" "$te" "$fa")"; then
+  if merged="$(rota_cache_merge_row "$data" "$label" "$wk" "$wk_r" "$se" "$se_r" "$ts" "$te" "$fa" "$(rota_weekly_extra "$json")")"; then
     data="$merged"
     log_state_clear "cache-merge"
   else

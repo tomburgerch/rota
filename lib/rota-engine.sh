@@ -3414,12 +3414,12 @@ when_short() {  # when_short <reset-iso>
 # lost, but collapsing a run's N per-account writes into a single flush shrinks
 # that window from "per account" to "per run" without adding lock/stale-lock
 # complexity for data that was never authoritative.
-CACHE_PEND_EMAIL=(); CACHE_PEND_WKU=(); CACHE_PEND_WKR=(); CACHE_PEND_SEU=(); CACHE_PEND_SER=()
-cache_put() {  # cache_put <email> <wk_u> <wk_r> <se_u> <se_r>, queues; see cache_flush
+CACHE_PEND_EMAIL=(); CACHE_PEND_WKU=(); CACHE_PEND_WKR=(); CACHE_PEND_SEU=(); CACHE_PEND_SER=(); CACHE_PEND_WKX=()
+cache_put() {  # cache_put <email> <wk_u> <wk_r> <se_u> <se_r> [<wk_x>, see rota_weekly_extra], queues; see cache_flush
   [[ -n "${1:-}" ]] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   CACHE_PEND_EMAIL+=("$1"); CACHE_PEND_WKU+=("${2:-}"); CACHE_PEND_WKR+=("${3:-}")
-  CACHE_PEND_SEU+=("${4:-}"); CACHE_PEND_SER+=("${5:-}")
+  CACHE_PEND_SEU+=("${4:-}"); CACHE_PEND_SER+=("${5:-}"); CACHE_PEND_WKX+=("${6:-}")
 }
 
 # ⚠️ A CACHE THAT STOPS UPDATING MUST NOT DO IT QUIETLY. The merge is one jq
@@ -3461,7 +3461,7 @@ cache_flush() {
     if merged="$(rota_cache_merge_row "$data" "${CACHE_PEND_EMAIL[$idx]}" \
                    "${CACHE_PEND_WKU[$idx]}" "${CACHE_PEND_WKR[$idx]}" \
                    "${CACHE_PEND_SEU[$idx]}" "${CACHE_PEND_SER[$idx]}" \
-                   "$ts" "$te" "$fa")"; then
+                   "$ts" "$te" "$fa" "${CACHE_PEND_WKX[$idx]}")"; then
       data="$merged"
     else
       cache_merge_warn
@@ -3469,7 +3469,7 @@ cache_flush() {
   done
   printf '%s' "$data" > "$USAGE_CACHE.tmp.$$" 2>/dev/null \
     && mv "$USAGE_CACHE.tmp.$$" "$USAGE_CACHE" || true
-  CACHE_PEND_EMAIL=(); CACHE_PEND_WKU=(); CACHE_PEND_WKR=(); CACHE_PEND_SEU=(); CACHE_PEND_SER=()
+  CACHE_PEND_EMAIL=(); CACHE_PEND_WKU=(); CACHE_PEND_WKR=(); CACHE_PEND_SEU=(); CACHE_PEND_SER=(); CACHE_PEND_WKX=()
 }
 
 # Record a usage-API 403 against the seat in the usage cache, NOW, not at the
@@ -3484,6 +3484,7 @@ cache_mark_refused() {  # cache_mark_refused <email> <iso-now>
 C_WKU=""; C_WKR=""; C_SEU=""; C_SER=""; C_TS=""; C_TE=""; C_WKR_SEEN=""
 cache_get() {  # cache_get <email> → C_* globals
   C_WKU=""; C_WKR=""; C_SEU=""; C_SER=""; C_TS=""; C_TE=""; C_WKR_SEEN=""
+  C_WKK=""; C_WKS=""; C_WAU=""; C_WAR=""
   [[ -n "${1:-}" && -f "$USAGE_CACHE" ]] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   local row
@@ -3494,9 +3495,9 @@ cache_get() {  # cache_get <email> → C_* globals
   # window_expired the utilization ("0.0") as if it were a timestamp, so a cached fresh
   # row rendered "expired (window reset since)" instead of 100% left. \x1f is not IFS
   # whitespace, so each separator delimits exactly one field and empties round-trip.
-  row="$(jq -r --arg e "$1" '(.[$e] // {}) | [.wk_u,.wk_r,.se_u,.se_r,.ts,.ts_epoch,.wk_r_seen] | map(. // "") | join("\u001f")' \
+  row="$(jq -r --arg e "$1" '(.[$e] // {}) | [.wk_u,.wk_r,.se_u,.se_r,.ts,.ts_epoch,.wk_r_seen,.wk_x.k,.wk_x.s,.wk_x.au,.wk_x.ar] | map(. // "") | join("\u001f")' \
         "$USAGE_CACHE" 2>/dev/null || true)"
-  IFS=$'\x1f' read -r C_WKU C_WKR C_SEU C_SER C_TS C_TE C_WKR_SEEN <<<"$row"
+  IFS=$'\x1f' read -r C_WKU C_WKR C_SEU C_SER C_TS C_TE C_WKR_SEEN C_WKK C_WKS C_WAU C_WAR <<<"$row"
 }
 
 # ── the weekly reset a seat WILL see, when the API refuses to name it ─────────
@@ -3898,7 +3899,11 @@ peer_row() {  # peer_row <payload> <email>
         (.quota_data          // .data                    // ""),
         (.quota_measured_at   // ""),
         ((.seat.refused // .seat_refused // false) | tostring),
-        (.seat.refused_at // .seat_refused_at // "") ]
+        (.seat.refused_at // .seat_refused_at // ""),
+        (.weekly_kind // (try .weekly.kind catch null) // ""),
+        (.weekly_scope // (try .weekly.scope catch null) // ""),
+        ((try .weekly_all.remaining_pct catch null) // ""),
+        ((try .weekly_all.resets_at catch null) // "") ]
     | map(tostring) | join("\u001f")' <<<"$1" 2>/dev/null || true
 }
 
@@ -3922,7 +3927,7 @@ peer_row() {  # peer_row <payload> <email>
 peer_fill() {
   local hosts host payload i email row deadline budget
   local p_wkl p_wkr p_sel p_ser p_state p_meas p_epoch l_epoch gen_epoch
-  local p_pct p_uwk p_use
+  local p_pct p_uwk p_use p_kind p_scope p_all p_allr
   local wanted=0
   (( NET )) || return 0            # --no-refresh means no network, and ssh is network
   (( PEER_SKIP )) && return 0      # a caller with its own budget said no
@@ -3966,7 +3971,7 @@ peer_fill() {
       [[ -n "$email" ]] || continue
       row="$(peer_row "$payload" "$email")"
       [[ -n "$row" ]] || continue
-      IFS=$'\x1f' read -r p_wkl p_wkr p_sel p_ser p_state p_meas p_ref p_refat <<<"$row"
+      IFS=$'\x1f' read -r p_wkl p_wkr p_sel p_ser p_state p_meas p_ref p_refat p_kind p_scope p_all p_allr <<<"$row"
       # ⚠️ A SEAT REFUSED ON THE PEER IS REFUSED HERE, whether or not this box holds
       # a credential for it and whatever numbers come with it. In memory only: the
       # usage cache means "what THIS box measured". Only a live 200 here lifts it
@@ -4009,9 +4014,13 @@ peer_fill() {
       # remaining() returns the same integer the peer printed
       U_WKU[i]="$p_uwk"; U_SEU[i]="$p_use"
       U_WKR[i]="$p_wkr"; U_SER[i]="$p_ser"; U_SDR[i]="$p_wkr"
-      # the peer publishes the binding NUMBER but not which limit produced it, so
-      # the row carries no scope annotation rather than a borrowed or invented one
+      # which limit that number is, when the peer says so; an older peer does not,
+      # and the row then carries no scope annotation rather than an invented one
       U_WKK[i]=""; U_WKS[i]=""; U_WAU[i]=""; U_WAR[i]=""; U_WSC[i]=""
+      p_pct="$(peer_pct "$p_all")"
+      if [[ -n "$p_pct" && "$p_kind" == "weekly_scoped" && -n "$p_scope" ]]; then
+        U_WKK[i]="$p_kind"; U_WKS[i]="$p_scope"; U_WAU[i]="$((100 - p_pct))"; U_WAR[i]="$p_allr"
+      fi
       U_WKX[i]=0; U_SEX[i]=0
       window_expired "$p_wkr" && U_WKX[i]=1
       window_expired "$p_ser" && U_SEX[i]=1
@@ -4543,7 +4552,7 @@ collect_usage() {
         # disk, which still holds the PREVIOUS reading, and that is exactly the
         # instant a fresh window has to be projected from.
         project_weekly "$i"
-        cache_put "$email" "${U_WKU[$i]}" "${U_WKR[$i]}" "${U_SEU[$i]}" "${U_SER[$i]}"
+        cache_put "$email" "${U_WKU[$i]}" "${U_WKR[$i]}" "${U_SEU[$i]}" "${U_SER[$i]}" "$(rota_weekly_extra "$json")"
         continue
       fi
     fi
@@ -4614,16 +4623,16 @@ collect_usage() {
       human_get "$email"
       if [[ -n "$H_WKU" ]] && ! window_expired "$H_WKR"; then
         C_WKU="$H_WKU"; C_WKR="$H_WKR"; C_SEU="$H_SEU"; C_SER="$H_SER"
-        C_TS="$H_TS"; C_TE="$H_TE"
+        C_TS="$H_TS"; C_TE="$H_TE"; C_WKK=""; C_WKS=""; C_WAU=""; C_WAR=""
         U_VIA[i]="read off the vendor usage page by hand $H_TS, the usage API would not answer"
       fi
     fi
     if [[ -n "$C_WKU$C_SEU" ]]; then
       U_STATE[i]="cached"
       U_WKU[i]="$C_WKU"; U_WKR[i]="$C_WKR"; U_SEU[i]="$C_SEU"; U_SER[i]="$C_SER"
-      # the cache stores the binding NUMBER but not which limit produced it, so a cached
-      # row carries no scope annotation rather than a stale or invented one
-      U_WKK[i]=""; U_WKS[i]=""; U_SDR[i]="$C_WKR"; U_WAU[i]=""; U_WAR[i]=""; U_WSC[i]=""
+      # which limit the number is, when the cache knows (wk_x, rota_weekly_extra); a row
+      # written before that carries no scope annotation rather than an invented one
+      U_WKK[i]="$C_WKK"; U_WKS[i]="$C_WKS"; U_SDR[i]="$C_WKR"; U_WAU[i]="$C_WAU"; U_WAR[i]="$C_WAR"; U_WSC[i]=""
       U_TS[i]="$C_TS$(cache_age "$C_TE")"
       U_AGE[i]="$C_TE"
       # ts_epoch is when the number was MEASURED, which is the only honest answer
@@ -4941,7 +4950,7 @@ adopt_shared_numbers() {
   else
     U_VIA[SHARED_SLOT]="numbers from the LIVE shared ~/.claude credential (this account's pool copy is stale)"
   fi
-  cache_put "${U_EMAIL[$SHARED_SLOT]}" "$S_WKU" "$S_WKR" "$S_SEU" "$S_SER"
+  cache_put "${U_EMAIL[$SHARED_SLOT]}" "$S_WKU" "$S_WKR" "$S_SEU" "$S_SER" "$(rota_weekly_extra "$S_JSON")"
   cache_flush
 }
 
@@ -7201,7 +7210,7 @@ json_usage() {
     [[ -n "$(remaining "${U_SEU[$i]}")" ]] && (( U_SEX[i] == 0 )) \
       && { se="$(remaining "${U_SEU[$i]}")"; se_used="$(used "${U_SEU[$i]}")"; }
     # weekly_all (2026-09-26), ADDITIVE: the all-model weekly, whatever binds. Null
-    # (the whole object) when this row never measured it: cached, peer, recorded.
+    # (the whole object) when this row does not know it: recorded, or a cache/peer row with no scoped cap.
     # Same expiry gate as weekly, a lapsed window's percentage is not a fact.
     if [[ -n "$(remaining "${U_WAU[$i]:-}")" ]] && ! window_expired "${U_WAR[$i]:-}"; then
       wa="$(remaining "${U_WAU[$i]}")"; wa_used="$(used "${U_WAU[$i]}")"
