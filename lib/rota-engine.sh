@@ -1069,7 +1069,7 @@ keychain_import_failed_recently() {  # keychain_import_failed_recently <dir>
   st="$(keychain_import_failed_stamp "$1")"
   [[ -f "$st" ]] || return 1
   now="$(date +%s)"
-  mt="$(stat -f %m "$st" 2>/dev/null || stat -c %Y "$st" 2>/dev/null || echo 0)"
+  mt="$(stat -c %Y "$st" 2>/dev/null || stat -f %m "$st" 2>/dev/null || echo 0)"
   (( now - mt < retry ))
 }
 
@@ -1095,7 +1095,7 @@ keychain_import_request() {  # keychain_import_request <dir> [force]
   [[ "$wait" =~ ^[0-9]+$ ]] || wait=8
   [[ "$every" =~ ^[0-9]+$ ]] || every=30
   now="$(date +%s)"
-  mt="$(stat -f %m "$stamp" 2>/dev/null || stat -c %Y "$stamp" 2>/dev/null || echo 0)"
+  mt="$(stat -c %Y "$stamp" 2>/dev/null || stat -f %m "$stamp" 2>/dev/null || echo 0)"
   if [[ "$force" != "force" ]] && (( now - mt < every )); then return 1; fi
   mkdir -p "$CFG_DIR" 2>/dev/null || true
   : > "$stamp" 2>/dev/null || true
@@ -1261,7 +1261,7 @@ cred_fingerprint() {  # cred_fingerprint <file> → "<bytes>:<mtime>", or nothin
   local f="${1:-}" sz mt
   [[ -f "$f" ]] || return 1
   sz="$(wc -c < "$f" 2>/dev/null | tr -d ' ')" || return 1
-  mt="$(stat -f %m "$f" 2>/dev/null || stat -c %Y "$f" 2>/dev/null)" || return 1
+  mt="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null)" || return 1
   [[ -n "$sz" && -n "$mt" ]] || return 1
   printf '%s:%s' "$sz" "$mt"
 }
@@ -1299,7 +1299,7 @@ wake_stamp() { printf '%s' "$CFG_DIR/wake-stamp/$1"; }
 wake_stamp_fresh() {  # wake_stamp_fresh <label> → 0 when a wake ran within the TTL
   local m mt; m="$(wake_stamp "${1:-}")"
   [[ -f "$m" ]] || return 1
-  mt="$(stat -f %m "$m" 2>/dev/null || stat -c %Y "$m" 2>/dev/null)" || return 1
+  mt="$(stat -c %Y "$m" 2>/dev/null || stat -f %m "$m" 2>/dev/null)" || return 1
   (( $(date +%s) - mt < WAKE_STAMP_TTL ))
 }
 wake_stamp_put() {  # wake_stamp_put <label>
@@ -1710,7 +1710,7 @@ pool_mutate_acquire() {
   local tries="${CLAUDE_FAILOVER_LOCK_TRIES:-3}" i=0 now mt age
   while ! mkdir "$POOL_MUTATE_LOCK" 2>/dev/null; do
     now="$(date +%s)"
-    mt="$(stat -f %m "$POOL_MUTATE_LOCK" 2>/dev/null || stat -c %Y "$POOL_MUTATE_LOCK" 2>/dev/null || echo "$now")"
+    mt="$(stat -c %Y "$POOL_MUTATE_LOCK" 2>/dev/null || stat -f %m "$POOL_MUTATE_LOCK" 2>/dev/null || echo "$now")"
     age=$(( now - mt ))
     if (( age > ${CLAUDE_FAILOVER_LOCK_STALE_SECS:-1800} )); then
       printf 'pool-mutate: breaking a stale lock (%ss old)\n' "$age" >&2
@@ -6545,7 +6545,7 @@ pane_title_lookup() {  # pane_title_lookup <title> → <session-id>; rc 1 nothin
       | jq -Rr 'fromjson? | select(.type == "custom-title") | .customTitle // empty' 2>/dev/null \
       | tail -1)" || cur=""
     [[ "$cur" == "$title" ]] || continue
-    mt="$(stat -f %m "$f" 2>/dev/null || stat -c %Y "$f" 2>/dev/null)" || mt=0
+    mt="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null)" || mt=0
     [[ "$mt" =~ ^[0-9]+$ ]] || mt=0
     hits=$((hits + 1))
     if (( mt > best_mt )); then best="$id"; best_mt="$mt"; fi

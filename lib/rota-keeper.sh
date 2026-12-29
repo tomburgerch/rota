@@ -311,7 +311,7 @@ cred_fingerprint() {  # "<bytes>:<mtime>", identity, never content
   local f="${1:-}" sz mt
   [[ -f "$f" ]] || return 1
   sz="$(wc -c < "$f" 2>/dev/null | tr -d ' ')" || return 1
-  mt="$(stat -f %m "$f" 2>/dev/null || stat -c %Y "$f" 2>/dev/null)" || return 1
+  mt="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null)" || return 1
   [[ -n "$sz" && -n "$mt" ]] || return 1
   printf '%s:%s' "$sz" "$mt"
 }
@@ -1218,7 +1218,7 @@ main() {
   if ! mkdir "$LOCK_DIR" 2>/dev/null; then
     local lock_age now mt lock_pid
     now="$(date +%s)"
-    mt="$(stat -f %m "$LOCK_DIR" 2>/dev/null || stat -c %Y "$LOCK_DIR" 2>/dev/null || echo "$now")"
+    mt="$(stat -c %Y "$LOCK_DIR" 2>/dev/null || stat -f %m "$LOCK_DIR" 2>/dev/null || echo "$now")"
     lock_age=$(( now - mt ))
     if (( lock_age > KEEPER_LOCK_STALE_SECS )); then
       lock_pid="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
@@ -1249,7 +1249,7 @@ main() {
   # (t_2cnbw6). Only missing keys are written; a failure never stops the tick.
   local seed_stamp="$CFG_DIR/.first-run-seed" seed_now seed_mt
   seed_now="$(date +%s)"
-  seed_mt="$(stat -f %m "$seed_stamp" 2>/dev/null || stat -c %Y "$seed_stamp" 2>/dev/null || echo 0)"
+  seed_mt="$(stat -c %Y "$seed_stamp" 2>/dev/null || stat -f %m "$seed_stamp" 2>/dev/null || echo 0)"
   if (( seed_now - seed_mt >= ${KEEPER_FIRST_RUN_SEED_SECS:-3600} )); then
     bash "$FAILOVER" seed-first-run >/dev/null 2>&1 || true
     : > "$seed_stamp" 2>/dev/null || true
