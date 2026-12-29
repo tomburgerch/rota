@@ -6417,5 +6417,18 @@ grep -q "Claude on account \[2/3\] wk@example.com" <<<"$OUT" \
   || bad "off-limits control → next lands on wk (got: $OUT)"
 
 restore_home
+# ── file times on Linux: `stat -f %m` there prints about the DISK, then fails ──
+# With BSD first, that text ran together with the epoch and `set -u` killed the
+# whole usage read as soon as one wake stamp existed (29 Dec 2026).
+_st_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+_st_dir="$(mktemp -d)"; mkdir -p "$_st_dir/wake-stamp"; : > "$_st_dir/wake-stamp/a"
+_st_src="$(sed -n '/^WAKE_STAMP_TTL=/p;/^wake_stamp() /p;/^wake_stamp_fresh() /,/^}/p' "$_st_root/lib/rota-engine.sh")"
+if CFG_DIR="$_st_dir" bash -c "set -euo pipefail; $_st_src
+wake_stamp_fresh a" 2>/dev/null; then ok "wake stamp → a new stamp reads as fresh on this system"
+else bad "wake stamp → reading a new stamp failed"; fi
+if grep -nE 'stat -f %m .*\|\| *stat -c' "$_st_root"/lib/*.sh; then bad "file times → a BSD-first stat pair is back"
+else ok "file times → every stat pair asks the GNU form first"; fi
+rm -rf "$_st_dir"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
